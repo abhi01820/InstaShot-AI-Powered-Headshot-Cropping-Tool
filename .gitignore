@@ -1,0 +1,26 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js build output
+/.next/
+/out/
+/build
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# Testing & coverage
+/coverage
+
+# Local env files
+.env*
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+
+# Interview prompt PDF (keep local only)
+Assignment.docx.pdf
