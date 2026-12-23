@@ -24,3 +24,6 @@ Thumbs.db
 
 # Interview prompt PDF (keep local only)
 Assignment.docx.pdf
+
+.vercel
+.env*
