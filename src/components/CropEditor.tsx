@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Keyboard, Move, RotateCcw, Scaling, Sparkles } from "lucide-react";
 import { CropOverlay, type KeyboardInteractionMode } from "@/components/CropOverlay";
+import { CropPreview } from "@/components/CropPreview";
 import { AspectRatioToggle } from "@/components/AspectRatioToggle";
 import { ExportButton } from "@/components/ExportButton";
 import { useElementSize } from "@/hooks/useElementSize";
@@ -10,6 +11,7 @@ import { areCropsEqual } from "@/lib/cropMath";
 import type {
   AspectRatioId,
   CropRect,
+  CropSuggestion,
   ExportFormat,
   LoadedImage,
 } from "@/types/crop";
@@ -17,7 +19,7 @@ import type {
 interface CropEditorProps {
   image: LoadedImage;
   crop: CropRect;
-  suggestedCrop: CropRect;
+  suggestion: CropSuggestion;
   aspectRatioId: AspectRatioId;
   aspectRatioValue: number | null;
   exportFormat: ExportFormat;
@@ -32,7 +34,7 @@ interface CropEditorProps {
 export function CropEditor({
   image,
   crop,
-  suggestedCrop,
+  suggestion,
   aspectRatioId,
   aspectRatioValue,
   exportFormat,
@@ -47,7 +49,7 @@ export function CropEditor({
   const [keyboardMode, setKeyboardMode] =
     useState<KeyboardInteractionMode>("move");
 
-  const isModified = !areCropsEqual(crop, suggestedCrop, 2);
+  const isModified = !areCropsEqual(crop, suggestion.crop, 2);
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
@@ -62,7 +64,7 @@ export function CropEditor({
             <span>
               {isModified
                 ? "Custom crop active — dashed outline marks AI recommendation"
-                : "Showing AI-suggested 3:4 headshot crop"}
+                : `AI suggestion (3:4): ${suggestion.reason}`}
             </span>
           </div>
 
@@ -93,7 +95,7 @@ export function CropEditor({
           </div>
         </div>
 
-        <div className="flex items-center justify-center rounded-2xl border border-slate-200 bg-slate-900 p-4 shadow-sm sm:p-6">
+        <div className="flex items-center justify-center rounded-2xl border border-slate-200 bg-slate-900 p-6 shadow-sm sm:p-8">
           <div className="relative inline-block max-w-full leading-none">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -105,7 +107,8 @@ export function CropEditor({
             />
             <CropOverlay
               crop={crop}
-              suggestedCrop={suggestedCrop}
+              suggestedCrop={suggestion.crop}
+              suggestionSource={suggestion.source}
               imageBounds={{
                 width: image.naturalWidth,
                 height: image.naturalHeight,
@@ -122,12 +125,17 @@ export function CropEditor({
         </div>
 
         <p className="text-center text-xs text-slate-500">
-          Drag inside the box to reposition, drag any corner or edge to resize,
-          or focus the box and use Arrow keys (hold{" "}
+          Drag inside the box to move, drag any corner or edge handle to resize,
+          or drop a new photo anywhere on the page. With keyboard: focus the box
+          or press{" "}
+          <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-[11px] text-slate-700">
+            Tab
+          </kbd>{" "}
+          to reach any handle, use Arrow keys (hold{" "}
           <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-[11px] text-slate-700">
             Shift
           </kbd>{" "}
-          to resize,{" "}
+          to resize the box,{" "}
           <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-[11px] text-slate-700">
             Alt
           </kbd>{" "}
@@ -148,6 +156,8 @@ export function CropEditor({
             Fine-tune framing or lock a standard headshot ratio before export.
           </p>
         </div>
+
+        <CropPreview image={image} crop={crop} />
 
         <AspectRatioToggle
           value={aspectRatioId}

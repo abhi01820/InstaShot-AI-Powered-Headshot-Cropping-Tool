@@ -1,23 +1,25 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import { AlertCircle, Camera, ShieldCheck } from "lucide-react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { AlertCircle, Camera, ShieldCheck, UploadCloud } from "lucide-react";
 import { CropEditor } from "@/components/CropEditor";
 import { Toast } from "@/components/Toast";
 import { UploadZone } from "@/components/UploadZone";
 import { useImageLoader } from "@/hooks/useImageLoader";
+import { useWindowFileDrop } from "@/hooks/useWindowFileDrop";
 import {
   DEFAULT_ASPECT_RATIO_ID,
   DEFAULT_SUGGESTION_ASPECT_RATIO,
   applyAspectRatio,
   getAspectRatioValue,
-  getSuggestedCrop,
 } from "@/lib/cropMath";
 import { exportCroppedImage } from "@/lib/exportImage";
-import { formatFileSize } from "@/lib/fileValidation";
+import { suggestHeadshotCrop } from "@/lib/faceDetection";
+import { formatFileSize, getMultipleFilesError } from "@/lib/fileValidation";
 import type {
   AspectRatioId,
   CropRect,
+  CropSuggestion,
   ExportFormat,
   ToastMessage,
 } from "@/types/crop";
@@ -33,14 +35,16 @@ export default function HomePage() {
   } = useImageLoader();
 
   const [crop, setCrop] = useState<CropRect | null>(null);
-  const [suggestedCrop, setSuggestedCrop] = useState<CropRect | null>(null);
+  const [suggestion, setSuggestion] = useState<CropSuggestion | null>(null);
   const [aspectRatioId, setAspectRatioId] = useState<AspectRatioId>(
     DEFAULT_ASPECT_RATIO_ID,
   );
   const [exportFormat, setExportFormat] = useState<ExportFormat>("image/jpeg");
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [dropError, setDropError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const suggestionRequestIdRef = useRef(0);
 
   const aspectRatioValue = useMemo(
     () => getAspectRatioValue(aspectRatioId),
@@ -49,31 +53,60 @@ export default function HomePage() {
 
   const handleFileSelect = useCallback(
     async (file: File) => {
+      clearError();
+      setDropError(null);
       setExportError(null);
+      const requestId = ++suggestionRequestIdRef.current;
+
       const loaded = await loadFile(file);
-      if (!loaded) {
+      if (!loaded || requestId !== suggestionRequestIdRef.current) {
         return;
       }
 
-      const initialSuggestion = getSuggestedCrop(
+      const initialSuggestion = await suggestHeadshotCrop(
+        loaded.objectUrl,
         loaded.naturalWidth,
         loaded.naturalHeight,
         DEFAULT_SUGGESTION_ASPECT_RATIO,
       );
 
-      setSuggestedCrop(initialSuggestion);
-      setCrop(initialSuggestion);
+      if (requestId !== suggestionRequestIdRef.current) {
+        return;
+      }
+
+      setSuggestion(initialSuggestion);
+      setCrop(initialSuggestion.crop);
       setAspectRatioId(DEFAULT_ASPECT_RATIO_ID);
     },
-    [loadFile],
+    [clearError, loadFile],
   );
 
+  const handleMultipleFiles = useCallback((count: number) => {
+    const message = getMultipleFilesError(count);
+    setDropError(message);
+    setToast({
+      id: String(Date.now()),
+      variant: "error",
+      title: "One photo at a time",
+      description: message,
+    });
+  }, []);
+
+  const isDraggingOverWindow = useWindowFileDrop({
+    onFileDrop: (file) => {
+      void handleFileSelect(file);
+    },
+    onMultipleFiles: handleMultipleFiles,
+  });
+
   const handleClear = useCallback(() => {
+    suggestionRequestIdRef.current += 1;
     clearImage();
     setCrop(null);
-    setSuggestedCrop(null);
+    setSuggestion(null);
     setAspectRatioId(DEFAULT_ASPECT_RATIO_ID);
     setExportError(null);
+    setDropError(null);
   }, [clearImage]);
 
   const handleAspectRatioChange = useCallback(
@@ -98,13 +131,13 @@ export default function HomePage() {
   );
 
   const handleResetToSuggestion = useCallback(() => {
-    if (!suggestedCrop) {
+    if (!suggestion) {
       return;
     }
     setAspectRatioId(DEFAULT_ASPECT_RATIO_ID);
-    setCrop(suggestedCrop);
+    setCrop(suggestion.crop);
     setExportError(null);
-  }, [suggestedCrop]);
+  }, [suggestion]);
 
   const handleExport = useCallback(async () => {
     if (!image || !crop) {
@@ -150,8 +183,32 @@ export default function HomePage() {
     setToast(null);
   }, []);
 
+  const displayedUploadError = dropError ?? uploadError;
+
   return (
     <div className="min-h-screen bg-slate-50">
+      {/* Full-viewport visual feedback while dragging a file anywhere over the page */}
+      {isDraggingOverWindow ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-indigo-950/35 p-6 backdrop-blur-[2px]"
+        >
+          <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-indigo-400 bg-white/95 px-10 py-8 text-center shadow-2xl">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600">
+              <UploadCloud className="h-7 w-7" />
+            </div>
+            <p className="text-base font-semibold text-slate-900">
+              {image
+                ? "Drop a photo anywhere to replace"
+                : "Drop your portrait photo anywhere"}
+            </p>
+            <p className="text-xs text-slate-500">
+              One JPEG, PNG, or WebP file at a time
+            </p>
+          </div>
+        </div>
+      ) : null}
+
       <header className="border-b border-slate-200/80 bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
@@ -180,11 +237,12 @@ export default function HomePage() {
         <UploadZone
           image={image}
           isLoading={isLoading}
-          error={uploadError}
+          isDragActive={isDraggingOverWindow}
+          error={displayedUploadError}
           onFileSelect={(file) => {
-            clearError();
             void handleFileSelect(file);
           }}
+          onMultipleFiles={handleMultipleFiles}
           onClear={handleClear}
         />
 
@@ -202,11 +260,11 @@ export default function HomePage() {
           </div>
         ) : null}
 
-        {image && crop && suggestedCrop ? (
+        {image && crop && suggestion ? (
           <CropEditor
             image={image}
             crop={crop}
-            suggestedCrop={suggestedCrop}
+            suggestion={suggestion}
             aspectRatioId={aspectRatioId}
             aspectRatioValue={aspectRatioValue}
             exportFormat={exportFormat}

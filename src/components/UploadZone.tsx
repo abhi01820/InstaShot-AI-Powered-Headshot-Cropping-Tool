@@ -1,28 +1,34 @@
 "use client";
 
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useId, useRef } from "react";
 import { AlertCircle, ImagePlus, RefreshCw, Trash2, UploadCloud } from "lucide-react";
-import { formatFileSize } from "@/lib/fileValidation";
+import {
+  MAX_IMAGE_DIMENSION_PX,
+  MAX_IMAGE_PIXELS,
+  formatFileSize,
+} from "@/lib/fileValidation";
 import type { LoadedImage } from "@/types/crop";
 
 interface UploadZoneProps {
   image: LoadedImage | null;
   isLoading: boolean;
+  isDragActive?: boolean;
   error: string | null;
   onFileSelect: (file: File) => void;
+  onMultipleFiles?: (count: number) => void;
   onClear: () => void;
 }
 
 export function UploadZone({
   image,
   isLoading,
+  isDragActive = false,
   error,
   onFileSelect,
+  onMultipleFiles,
   onClear,
 }: UploadZoneProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const [isDragActive, setIsDragActive] = useState(false);
-  const dragDepthRef = useRef(0);
   const errorId = useId();
   const helperId = useId();
 
@@ -32,51 +38,16 @@ export function UploadZone({
 
   const handleInputChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0];
-      if (file) {
-        onFileSelect(file);
+      const files = event.target.files;
+      if (files && files.length > 1) {
+        onMultipleFiles?.(files.length);
+      } else if (files && files[0]) {
+        onFileSelect(files[0]);
       }
       // Reset input value so selecting the same file again still triggers onChange.
       event.target.value = "";
     },
-    [onFileSelect],
-  );
-
-  const handleDragEnter = useCallback((event: React.DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    dragDepthRef.current += 1;
-    setIsDragActive(true);
-  }, []);
-
-  const handleDragOver = useCallback((event: React.DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = "copy";
-  }, []);
-
-  const handleDragLeave = useCallback((event: React.DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
-    if (dragDepthRef.current === 0) {
-      setIsDragActive(false);
-    }
-  }, []);
-
-  const handleDrop = useCallback(
-    (event: React.DragEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      event.stopPropagation();
-      dragDepthRef.current = 0;
-      setIsDragActive(false);
-
-      const file = event.dataTransfer.files?.[0];
-      if (file) {
-        onFileSelect(file);
-      }
-    },
-    [onFileSelect],
+    [onFileSelect, onMultipleFiles],
   );
 
   const handleDropZoneKeyDown = useCallback(
@@ -107,11 +78,7 @@ export function UploadZone({
           tabIndex={0}
           onClick={openFilePicker}
           onKeyDown={handleDropZoneKeyDown}
-          onDragEnter={handleDragEnter}
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
-          aria-label="Upload portrait photo by dropping a file or pressing Enter to browse"
+          aria-label="Upload portrait photo by dropping a file anywhere on the page or pressing Enter to browse"
           aria-describedby={error ? `${helperId} ${errorId}` : helperId}
           className={`group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-12 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 sm:py-16 ${
             isDragActive
@@ -138,7 +105,9 @@ export function UploadZone({
           </h2>
 
           <p id={helperId} className="mt-1.5 max-w-md text-sm text-slate-500">
-            Accepts JPEG, PNG, or WebP up to 10 MB. Runs 100% locally in your
+            Accepts JPEG, PNG, or WebP up to 10 MB (max{" "}
+            {MAX_IMAGE_DIMENSION_PX} px per side /{" "}
+            {Math.round(MAX_IMAGE_PIXELS / 1_000_000)} MP). Runs locally in your
             browser.
           </p>
 
@@ -157,10 +126,6 @@ export function UploadZone({
         </div>
       ) : (
         <div
-          onDragEnter={handleDragEnter}
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
           className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-white p-3 shadow-xs transition-colors ${
             isDragActive
               ? "border-indigo-500 bg-indigo-50/50"
