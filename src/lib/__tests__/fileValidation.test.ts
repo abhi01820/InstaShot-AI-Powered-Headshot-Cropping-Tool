@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_FILE_SIZE_BYTES,
+  MAX_IMAGE_DIMENSION_PX,
   formatFileSize,
+  getMultipleFilesError,
+  validateImageDimensions,
   validateImageFile,
 } from "@/lib/fileValidation";
 
@@ -69,5 +72,41 @@ describe("validateImageFile", () => {
     expect(formatFileSize(512)).toBe("512 B");
     expect(formatFileSize(2048)).toBe("2.0 KB");
     expect(formatFileSize(2.5 * 1024 * 1024)).toBe("2.50 MB");
+  });
+});
+
+describe("validateImageDimensions", () => {
+  it("accepts standard and high-resolution images within limits", () => {
+    expect(validateImageDimensions(1200, 1500)).toEqual({ valid: true });
+    expect(validateImageDimensions(6000, 4000)).toEqual({ valid: true });
+  });
+
+  it("rejects images exceeding max side dimension", () => {
+    const res = validateImageDimensions(MAX_IMAGE_DIMENSION_PX + 1, 2000);
+    expect(res.valid).toBe(false);
+    if (!res.valid) {
+      expect(res.error).toContain(String(MAX_IMAGE_DIMENSION_PX));
+    }
+  });
+
+  it("rejects images exceeding total megapixel cap even when each side is allowed", () => {
+    // 8000 x 8000 = 64 MP (> 40 MP cap), though each side <= 8192
+    const res = validateImageDimensions(8000, 8000);
+    expect(res.valid).toBe(false);
+    if (!res.valid) {
+      expect(res.error).toContain("40 MP");
+    }
+  });
+
+  it("rejects non-positive dimensions", () => {
+    expect(validateImageDimensions(0, 1000).valid).toBe(false);
+    expect(validateImageDimensions(1000, -5).valid).toBe(false);
+  });
+});
+
+describe("getMultipleFilesError", () => {
+  it("includes the dropped file count in the message", () => {
+    expect(getMultipleFilesError(2)).toContain("one photo at a time");
+    expect(getMultipleFilesError(2)).toContain("2 files");
   });
 });
