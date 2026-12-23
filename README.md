@@ -1,8 +1,7 @@
 # InstaShot — AI-Powered Headshot Cropping Tool
 
-- **Live Demo:** `[https://ai-headshot-crop-nextjs.vercel.app/]`
-- **Screen Recording (upload → suggestion → move → resize → live preview → export):** `[https://drive.google.com/file/d/11nWPpVD6VjCg6ficE-mvQ4L7AAZ-x-Gx/view?usp=sharing]`
-
+- **Live Demo:** [https://ai-headshot-crop-nextjs.vercel.app/](https://ai-headshot-crop-nextjs.vercel.app/)
+- **Screen Recording (upload → suggestion → move → resize → live preview → export):** [Watch on Google Drive](https://drive.google.com/file/d/11nWPpVD6VjCg6ficE-mvQ4L7AAZ-x-Gx/view?usp=sharing)
 
 A focused, single-page Next.js (App Router) application where users upload a portrait photo, receive an AI-suggested headshot crop, fine-tune the framing with mouse/touch/keyboard while watching a live preview, and export the exact cropped image client-side via the HTML Canvas API.
 
