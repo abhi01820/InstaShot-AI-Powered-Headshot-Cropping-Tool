@@ -40,3 +40,15 @@ export interface ToastMessage {
   title: string;
   description?: string;
 }
+
+export type ImageOrientation = "portrait" | "square" | "landscape";
+
+export type SuggestionSource = "face-detection" | "heuristic";
+
+export interface CropSuggestion {
+  crop: CropRect;
+  orientation: ImageOrientation;
+  source: SuggestionSource;
+  /** Human-readable explanation of how the suggestion was computed. */
+  reason: string;
+}

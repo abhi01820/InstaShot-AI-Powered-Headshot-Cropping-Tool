@@ -3,6 +3,7 @@ import type {
   AspectRatioOption,
   CropRect,
   ImageDimensions,
+  ImageOrientation,
   ResizeHandle,
 } from "@/types/crop";
 
@@ -49,10 +50,77 @@ export function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * Deterministic AI headshot crop heuristic.
- * Computes the largest rectangle matching `aspectRatio` (default 3:4) that fits
- * inside the image, centers it horizontally, and places it in the upper-center
- * third vertically where faces typically appear in portrait photos.
+ * Classifies an image by its natural width/height ratio so headshot framing
+ * can adapt to portrait, square, and landscape compositions.
+ */
+export function classifyImageOrientation(
+  imageWidth: number,
+  imageHeight: number,
+): ImageOrientation {
+  const ratio = imageWidth / imageHeight;
+  if (ratio < 0.9) {
+    return "portrait";
+  }
+  if (ratio > 1.15) {
+    return "landscape";
+  }
+  return "square";
+}
+
+interface OrientationFramingProfile {
+  /** Fraction of the largest fitting crop rectangle to use (smaller = tighter headshot). */
+  fillFactor: number;
+  /** Vertical placement of remaining slack from top (0 = top edge, 0.5 = centered). */
+  verticalBias: number;
+}
+
+function getFramingProfile(
+  imageWidth: number,
+  imageHeight: number,
+): { orientation: ImageOrientation; profile: OrientationFramingProfile } {
+  const imageAspect = imageWidth / imageHeight;
+  const orientation = classifyImageOrientation(imageWidth, imageHeight);
+
+  if (orientation === "portrait") {
+    // Tall portraits (e.g. 9:16, 1:2) need a slightly tighter vertical crop and higher headroom anchor.
+    const isVeryTall = imageAspect < 0.65;
+    return {
+      orientation,
+      profile: {
+        fillFactor: isVeryTall ? 0.6 : 0.65,
+        verticalBias: isVeryTall ? 0.14 : 0.18,
+      },
+    };
+  }
+
+  if (orientation === "landscape") {
+    return {
+      orientation,
+      profile: {
+        fillFactor: 0.78,
+        verticalBias: 0.2,
+      },
+    };
+  }
+
+  return {
+    orientation,
+    profile: {
+      fillFactor: 0.72,
+      verticalBias: 0.22,
+    },
+  };
+}
+
+/**
+ * Deterministic shape-aware AI headshot crop heuristic.
+ * 1. Computes the largest rectangle matching `aspectRatio` (default 3:4) that fits
+ *    inside `(imageWidth, imageHeight)`.
+ * 2. Scales it down using an orientation-aware `fillFactor` (portrait / very tall
+ *    portrait / square / landscape) so the suggestion is a genuine headshot crop
+ *    rather than nearly the full image.
+ * 3. Centers horizontally and biases vertically toward the upper portion where the
+ *    subject's head sits, leaving headroom above and shoulders below.
  */
 export function getSuggestedCrop(
   imageWidth: number,
@@ -75,19 +143,74 @@ export function getSuggestedCrop(
     );
   }
 
-  let width = imageWidth;
-  let height = width / aspectRatio;
+  let maxFitWidth = imageWidth;
+  let maxFitHeight = maxFitWidth / aspectRatio;
 
-  if (height > imageHeight) {
-    height = imageHeight;
-    width = height * aspectRatio;
+  if (maxFitHeight > imageHeight) {
+    maxFitHeight = imageHeight;
+    maxFitWidth = maxFitHeight * aspectRatio;
   }
 
-  const maxX = Math.max(0, imageWidth - width);
+  const { profile } = getFramingProfile(imageWidth, imageHeight);
+
+  // Never shrink below 1 px on tiny synthetic images while staying inside maxFit.
+  const scale = clamp(profile.fillFactor, 0.2, 1);
+  const width = clamp(maxFitWidth * scale, Math.min(1, imageWidth), maxFitWidth);
+  const height = clamp(width / aspectRatio, Math.min(1, imageHeight), maxFitHeight);
+  const finalWidth = height * aspectRatio;
+
+  const maxX = Math.max(0, imageWidth - finalWidth);
   const maxY = Math.max(0, imageHeight - height);
 
-  const x = clamp((imageWidth - width) / 2, 0, maxX);
-  const y = clamp((imageHeight - height) / 3, 0, maxY);
+  const x = clamp((imageWidth - finalWidth) / 2, 0, maxX);
+  const y = clamp((imageHeight - height) * profile.verticalBias, 0, maxY);
+
+  return { x, y, width: finalWidth, height };
+}
+
+/**
+ * Computes a headshot crop centered on a detected face bounding box.
+ * Places the face height at ~44% of the crop height and the face center at ~38%
+ * from the top edge for balanced headroom and shoulders framing.
+ */
+export function computeCropFromFaceBox(
+  faceBox: CropRect,
+  bounds: ImageDimensions,
+  aspectRatio: number = DEFAULT_SUGGESTION_ASPECT_RATIO,
+): CropRect {
+  if (
+    !Number.isFinite(bounds.width) ||
+    !Number.isFinite(bounds.height) ||
+    bounds.width <= 0 ||
+    bounds.height <= 0
+  ) {
+    throw new RangeError(
+      `Image dimensions must be positive finite numbers (received ${bounds.width}x${bounds.height}).`,
+    );
+  }
+  if (
+    !Number.isFinite(faceBox.width) ||
+    !Number.isFinite(faceBox.height) ||
+    faceBox.width <= 0 ||
+    faceBox.height <= 0
+  ) {
+    return getSuggestedCrop(bounds.width, bounds.height, aspectRatio);
+  }
+
+  const maxFitHeight = Math.min(bounds.height, bounds.width / aspectRatio);
+  const desiredHeight = faceBox.height / 0.44;
+  const height = clamp(
+    desiredHeight,
+    Math.min(maxFitHeight, Math.max(faceBox.height * 1.4, 1)),
+    maxFitHeight,
+  );
+  const width = height * aspectRatio;
+
+  const faceCenterX = faceBox.x + faceBox.width / 2;
+  const faceCenterY = faceBox.y + faceBox.height / 2;
+
+  const x = clamp(faceCenterX - width / 2, 0, Math.max(0, bounds.width - width));
+  const y = clamp(faceCenterY - height * 0.38, 0, Math.max(0, bounds.height - height));
 
   return { x, y, width, height };
 }
