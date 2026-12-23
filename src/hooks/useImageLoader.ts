@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { validateImageFile } from "@/lib/fileValidation";
+import {
+  validateImageDimensions,
+  validateImageFile,
+} from "@/lib/fileValidation";
 import type { LoadedImage } from "@/types/crop";
 
 interface UseImageLoaderResult {
@@ -33,12 +36,12 @@ function decodeImageDimensions(
         return;
       }
 
-      if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
-        reject(
-          new Error(
-            "The selected file has invalid dimensions and could not be decoded.",
-          ),
-        );
+      const dimensionCheck = validateImageDimensions(
+        img.naturalWidth,
+        img.naturalHeight,
+      );
+      if (!dimensionCheck.valid) {
+        reject(new Error(dimensionCheck.error));
         return;
       }
 
